@@ -72,16 +72,16 @@ APK and AAB files are ignored by git.
 
 ## Releases
 
-Publishing a GitHub release with a tag such as `v0.1.2` runs the unit tests, builds a signed APK with that version, and attaches it to the release. The workflow is [release-apk.yml](.github/workflows/release-apk.yml).
+Push a tag to build a signed APK and publish it as a GitHub release:
 
-It needs four repository secrets, under `Settings > Secrets and variables > Actions`:
+```powershell
+git tag v0.1.3
+git push origin v0.1.3
+```
 
-- `KEYSTORE_BASE64`: the signing keystore file, base64 encoded
-- `KEYSTORE_PASSWORD`
-- `KEY_ALIAS`
-- `KEY_PASSWORD`
+Or open `Actions > Release APK > Run workflow` and type the tag. The app version comes from the tag. The workflow is [release-apk.yml](.github/workflows/release-apk.yml), and it runs the unit tests first.
 
-Keep a private backup of the keystore. Android only installs an update that is signed with the same key as the installed app.
+It needs one repository secret, `KEYSTORE_BASE64`: the signing keystore file, base64 encoded. Keep a private backup of the keystore. Android only installs an update that is signed with the same key as the installed app.
 
 ## Open In Android Studio
 
