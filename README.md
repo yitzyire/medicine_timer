@@ -53,6 +53,15 @@ The generated APK name is versioned, for example:
 MedicineTimer-v0.1.0-debug.apk
 ```
 
+Run the unit tests, or the on-device tests with an emulator or phone connected:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+The on-device tests uninstall the app when they finish, which erases its saved data. Use an emulator rather than a phone you rely on.
+
 A local release copy can be placed under:
 
 ```text
@@ -87,4 +96,4 @@ Medicine Timer is open source under the [MIT License](LICENSE).
 
 ## Roadmap
 
-Local persistence is in place. Real notification scheduling, permission handling, and test coverage are planned as the next engineering layer.
+Local persistence is in place. Real notification scheduling and permission handling are planned as the next engineering layer.

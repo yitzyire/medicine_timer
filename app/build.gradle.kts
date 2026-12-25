@@ -57,4 +57,15 @@ dependencies {
     implementation(libs.androidx.material3)
 
     debugImplementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.androidx.ui.test.manifest)
+
+    testImplementation(libs.junit)
+    // The org.json classes in the unit-test android.jar are empty stubs.
+    testImplementation(libs.json)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    // Compose brings in an older Espresso that fails on recent Android versions.
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }

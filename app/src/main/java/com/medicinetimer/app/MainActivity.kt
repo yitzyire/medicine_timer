@@ -1,8 +1,12 @@
 package com.medicinetimer.app
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,9 +65,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -73,31 +76,45 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
+    private var today by mutableStateOf(LocalDate.now())
+
+    // TIME_TICK arrives every minute, including at midnight.
+    private val clockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            today = LocalDate.now()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val store = MedicineStore(getSharedPreferences(medicinePrefsName, MODE_PRIVATE))
         setContent {
             MedicineTimerTheme {
-                MedicineTimerApp()
+                MedicineTimerApp(today = today, store = store)
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        today = LocalDate.now()
+        ContextCompat.registerReceiver(
+            this,
+            clockReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    override fun onStop() {
+        unregisterReceiver(clockReceiver)
+        super.onStop()
+    }
 }
-
-private data class MedicineUi(
-    val id: Int,
-    val name: String,
-    val expiry: String,
-    val color: Color,
-    val backgroundColor: Color,
-    val surfaceColor: Color,
-    val reminders: List<DoseReminder>,
-)
-
-private data class DoseReminder(
-    val time: String,
-    val takenAt: LocalDateTime? = null,
-    val completionHistory: List<LocalDateTime> = emptyList(),
-)
 
 private val completedTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private val completedDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM")
@@ -105,83 +122,29 @@ private val expiryDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern
 private val calendarMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val reminderTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
-private val medicineColors = listOf(
-    Color(0xFFF2B84B),
-    Color(0xFF2F6B5F),
-    Color(0xFF7B61FF),
-    Color(0xFF3D8BFF),
-    Color(0xFFE56B6F),
-)
-
-private val medicineBackgroundColors = listOf(
-    Color(0xFFFFF4DD),
-    Color(0xFFEAF5F1),
-    Color(0xFFF0ECFF),
-    Color(0xFFEAF3FF),
-    Color(0xFFFFEEEE),
-)
-
-private val medicineSurfaceColors = listOf(
-    Color(0xFFFFFAF0),
-    Color(0xFFF6FBF9),
-    Color(0xFFF8F6FF),
-    Color(0xFFF5FAFF),
-    Color(0xFFFFF8F8),
-)
-
 private enum class ExpiryOption {
     SevenDays,
     FourteenDays,
     CustomDate,
 }
 
-private val starterMedicines = listOf(
-    MedicineUi(
-        id = 1,
-        name = "Vitamin D",
-        expiry = "Expires 12 Aug 2026",
-        color = Color(0xFFF2B84B),
-        backgroundColor = Color(0xFFFFF4DD),
-        surfaceColor = Color(0xFFFFFAF0),
-        reminders = listOf(DoseReminder("8:00 AM")),
-    ),
-    MedicineUi(
-        id = 2,
-        name = "Blood Pressure",
-        expiry = "Expires 04 Nov 2026",
-        color = Color(0xFF2F6B5F),
-        backgroundColor = Color(0xFFEAF5F1),
-        surfaceColor = Color(0xFFF6FBF9),
-        reminders = listOf(
-            DoseReminder("8:00 AM", takenAt = LocalDateTime.of(2026, 7, 12, 8, 7)),
-            DoseReminder("8:00 PM"),
-        ),
-    ),
-    MedicineUi(
-        id = 3,
-        name = "Evening Tablet",
-        expiry = "Expires 18 Jan 2027",
-        color = Color(0xFF7B61FF),
-        backgroundColor = Color(0xFFF0ECFF),
-        surfaceColor = Color(0xFFF8F6FF),
-        reminders = listOf(DoseReminder("4:00 PM"), DoseReminder("12:00 AM")),
-    ),
-)
-
 @Composable
-private fun MedicineTimerApp() {
-    val context = LocalContext.current
+internal fun MedicineTimerApp(today: LocalDate, store: MedicineStore) {
+    val loaded = remember { store.load() }
     var showLoading by remember { mutableStateOf(true) }
     var page by remember { mutableIntStateOf(0) }
     var selectedMedicineId by remember { mutableStateOf<Int?>(null) }
-    var medicines by remember { mutableStateOf(loadMedicines(context)) }
+    var medicines by remember { mutableStateOf(loaded.medicines) }
     var medicineBeingEdited by remember { mutableStateOf<MedicineUi?>(null) }
     var medicineAddingReminderId by remember { mutableStateOf<Int?>(null) }
     var showAddMedicineDialog by remember { mutableStateOf(false) }
     var medicinePendingDelete by remember { mutableStateOf<MedicineUi?>(null) }
+    var showUnreadableDataDialog by remember { mutableStateOf(loaded.hasUnreadableData) }
     var tabSwipeOffset by remember { mutableStateOf(0f) }
 
     val selectedMedicine = medicines.firstOrNull { it.id == selectedMedicineId }
+
+    BackHandler(enabled = selectedMedicine != null) { selectedMedicineId = null }
 
     LaunchedEffect(Unit) {
         delay(650)
@@ -189,7 +152,7 @@ private fun MedicineTimerApp() {
     }
 
     LaunchedEffect(medicines) {
-        saveMedicines(context, medicines)
+        store.save(medicines)
     }
 
     if (showLoading) {
@@ -249,6 +212,7 @@ private fun MedicineTimerApp() {
                 when {
                     selectedMedicine != null -> MedicineDetailPage(
                         medicine = selectedMedicine,
+                        today = today,
                         onEditMedicine = { medicineBeingEdited = selectedMedicine },
                         onDeleteMedicine = { medicinePendingDelete = selectedMedicine },
                         onAddReminder = { medicineAddingReminderId = selectedMedicine.id },
@@ -260,12 +224,13 @@ private fun MedicineTimerApp() {
                             )
                         },
                         onUndoTaken = { time ->
-                            medicines = medicines.undoTakenDose(selectedMedicine.id, time)
+                            medicines = medicines.undoTakenDose(selectedMedicine.id, time, today)
                         },
                     )
 
                     page == 0 -> MedicinesPage(
                         medicines = medicines,
+                        today = today,
                         onMedicineClick = { selectedMedicineId = it.id },
                         onAddMedicine = { showAddMedicineDialog = true },
                         onEditMedicine = { medicineBeingEdited = it },
@@ -281,8 +246,9 @@ private fun MedicineTimerApp() {
 
                     page == 1 -> CompletedPage(
                         medicines = medicines,
+                        today = today,
                         onUndoTaken = { medicineId, time ->
-                            medicines = medicines.undoTakenDose(medicineId, time)
+                            medicines = medicines.undoTakenDose(medicineId, time, today)
                         },
                     )
 
@@ -292,6 +258,10 @@ private fun MedicineTimerApp() {
                 }
             }
         }
+    }
+
+    if (showUnreadableDataDialog) {
+        UnreadableDataDialog(onDismiss = { showUnreadableDataDialog = false })
     }
 
     medicineAddingReminderId?.let { medicineId ->
@@ -330,7 +300,7 @@ private fun MedicineTimerApp() {
                 medicines = medicines + MedicineUi(
                     id = newId,
                     name = name,
-                    expiry = expiryDate.toExpiryLabel(),
+                    expiry = expiryDate,
                     color = medicineColors[(newId - 1) % medicineColors.size],
                     backgroundColor = medicineBackgroundColors[(newId - 1) % medicineBackgroundColors.size],
                     surfaceColor = medicineSurfaceColors[(newId - 1) % medicineSurfaceColors.size],
@@ -345,7 +315,7 @@ private fun MedicineTimerApp() {
         MedicineEditorDialog(
             title = "Edit medicine",
             initialName = editingMedicine.name,
-            initialExpiryDate = editingMedicine.expiry.toExpiryDateOrNull(),
+            initialExpiryDate = editingMedicine.expiry,
             accentColor = editingMedicine.color,
             containerColor = editingMedicine.backgroundColor,
             confirmLabel = "Save",
@@ -353,7 +323,7 @@ private fun MedicineTimerApp() {
             onConfirm = { name, expiryDate ->
                 medicines = medicines.map { medicine ->
                     if (medicine.id == editingMedicine.id) {
-                        medicine.copy(name = name, expiry = expiryDate.toExpiryLabel())
+                        medicine.copy(name = name, expiry = expiryDate)
                     } else {
                         medicine
                     }
@@ -379,6 +349,25 @@ private fun MedicineTimerApp() {
 }
 
 @Composable
+private fun UnreadableDataDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Some saved data could not be read") },
+        text = {
+            Text(
+                "Check that your medicines, times, expiry dates and today's doses are correct. " +
+                    "A copy of the original data has been kept on this device.",
+            )
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("OK")
+            }
+        },
+    )
+}
+
+@Composable
 private fun AppLoadingScreen() {
     Surface(
         modifier = Modifier
@@ -400,177 +389,8 @@ private fun AppLoadingScreen() {
     }
 }
 
-private fun List<DoseReminder>.addReminder(time: String): List<DoseReminder> {
-    if (any { it.time == time }) return this
-    return (this + DoseReminder(time)).sortedBy { it.time.toReminderSortMinutes() }
-}
-
-private fun String.toReminderSortMinutes(): Int {
-    return runCatching {
-        val time = LocalTime.parse(this, reminderTimeFormatter)
-        time.hour * 60 + time.minute
-    }.getOrDefault(Int.MAX_VALUE)
-}
-
-private fun List<MedicineUi>.markTakenDose(
-    medicineId: Int,
-    time: String,
-    completedAt: LocalDateTime,
-): List<MedicineUi> {
-    val completedDate = completedAt.toLocalDate()
-    return map { medicine ->
-        if (medicine.id == medicineId) {
-            medicine.copy(
-                reminders = medicine.reminders.map { reminder ->
-                    if (reminder.time == time && reminder.completedAtOn(completedDate) == null) {
-                        val updatedHistory = (reminder.fullCompletionHistory() + completedAt).distinct()
-                        reminder.copy(takenAt = completedAt, completionHistory = updatedHistory)
-                    } else {
-                        reminder
-                    }
-                },
-            )
-        } else {
-            medicine
-        }
-    }
-}
-
-private fun List<MedicineUi>.undoTakenDose(medicineId: Int, time: String): List<MedicineUi> {
-    val today = LocalDate.now()
-    return map { medicine ->
-        if (medicine.id == medicineId) {
-            medicine.copy(
-                reminders = medicine.reminders.map { reminder ->
-                    if (reminder.time == time) {
-                        val updatedHistory = reminder.fullCompletionHistory()
-                            .filterNot { it.toLocalDate() == today }
-                        reminder.copy(
-                            takenAt = updatedHistory.maxOrNull(),
-                            completionHistory = updatedHistory,
-                        )
-                    } else {
-                        reminder
-                    }
-                },
-            )
-        } else {
-            medicine
-        }
-    }
-}
-
-private const val medicinePrefsName = "medicine_timer"
-private const val medicinesJsonKey = "medicines_json"
-
-private fun loadMedicines(context: Context): List<MedicineUi> {
-    val prefs = context.getSharedPreferences(medicinePrefsName, Context.MODE_PRIVATE)
-    val json = prefs.getString(medicinesJsonKey, null) ?: return starterMedicines
-
-    return runCatching {
-        val medicinesJson = JSONArray(json)
-        List(medicinesJson.length()) { index ->
-            val medicineJson = medicinesJson.getJSONObject(index)
-            val colorIndex = medicineJson.optInt(
-                "colorIndex",
-                positiveMod(medicineJson.getInt("id") - 1, medicineColors.size),
-            ).let { positiveMod(it, medicineColors.size) }
-            val remindersJson = medicineJson.optJSONArray("reminders") ?: JSONArray()
-
-            MedicineUi(
-                id = medicineJson.getInt("id"),
-                name = medicineJson.getString("name"),
-                expiry = medicineJson.getString("expiry"),
-                color = medicineColors[colorIndex],
-                backgroundColor = medicineBackgroundColors[colorIndex],
-                surfaceColor = medicineSurfaceColors[colorIndex],
-                reminders = List(remindersJson.length()) { reminderIndex ->
-                    val reminderJson = remindersJson.getJSONObject(reminderIndex)
-                    DoseReminder(
-                        time = reminderJson.getString("time"),
-                        takenAt = reminderJson.optString("takenAt")
-                            .takeIf { it.isNotBlank() }
-                            ?.let(LocalDateTime::parse),
-                        completionHistory = reminderJson.optJSONArray("completionHistory")
-                            ?.toLocalDateTimeList()
-                            .orEmpty(),
-                    ).withMigratedHistory()
-                },
-            )
-        }
-    }.getOrElse {
-        starterMedicines
-    }
-}
-
-private fun saveMedicines(context: Context, medicines: List<MedicineUi>) {
-    val medicinesJson = JSONArray()
-    medicines.forEach { medicine ->
-        val remindersJson = JSONArray()
-        medicine.reminders.forEach { reminder ->
-            remindersJson.put(
-                JSONObject()
-                    .put("time", reminder.time)
-                    .put("takenAt", reminder.takenAt?.toString().orEmpty())
-                    .put(
-                        "completionHistory",
-                        JSONArray().also { historyJson ->
-                            reminder.fullCompletionHistory()
-                                .sorted()
-                                .forEach { historyJson.put(it.toString()) }
-                        },
-                    ),
-            )
-        }
-
-        medicinesJson.put(
-            JSONObject()
-                .put("id", medicine.id)
-                .put("name", medicine.name)
-                .put("expiry", medicine.expiry)
-                .put("colorIndex", medicine.colorIndex())
-                .put("reminders", remindersJson),
-        )
-    }
-
-    context.getSharedPreferences(medicinePrefsName, Context.MODE_PRIVATE)
-        .edit()
-        .putString(medicinesJsonKey, medicinesJson.toString())
-        .apply()
-}
-
-private fun MedicineUi.colorIndex(): Int {
-    val colorIndex = medicineColors.indexOf(color)
-    return if (colorIndex >= 0) colorIndex else positiveMod(id - 1, medicineColors.size)
-}
-
-private fun positiveMod(value: Int, divisor: Int): Int = ((value % divisor) + divisor) % divisor
-
-private fun MedicineUi.isCompletedForDay(): Boolean {
-    return reminders.isNotEmpty() && reminders.all { it.completedAtOn() != null }
-}
-
-private fun DoseReminder.completedAtOn(date: LocalDate = LocalDate.now()): LocalDateTime? {
-    return fullCompletionHistory()
-        .filter { it.toLocalDate() == date }
-        .maxOrNull()
-}
-
-private fun DoseReminder.fullCompletionHistory(): List<LocalDateTime> {
-    return (completionHistory + listOfNotNull(takenAt)).distinct()
-}
-
-private fun DoseReminder.withMigratedHistory(): DoseReminder {
-    return copy(completionHistory = fullCompletionHistory())
-}
-
-private fun JSONArray.toLocalDateTimeList(): List<LocalDateTime> {
-    return List(length()) { index ->
-        runCatching { LocalDateTime.parse(getString(index)) }.getOrNull()
-    }.filterNotNull()
-}
-
-private fun LocalDate.toExpiryLabel(): String = "Expires ${format(expiryDateFormatter)}"
+private fun LocalDate?.toExpiryLabel(): String =
+    if (this == null) "Expiry date not set" else "Expires ${format(expiryDateFormatter)}"
 
 private fun LocalDate.toExpiryOption(): ExpiryOption {
     val today = LocalDate.now()
@@ -579,11 +399,6 @@ private fun LocalDate.toExpiryOption(): ExpiryOption {
         today.plusDays(14) -> ExpiryOption.FourteenDays
         else -> ExpiryOption.CustomDate
     }
-}
-
-private fun String.toExpiryDateOrNull(): LocalDate? {
-    val dateText = removePrefix("Expires").trim()
-    return runCatching { LocalDate.parse(dateText, expiryDateFormatter) }.getOrNull()
 }
 
 private fun LocalDate.toDatePickerMillis(): Long {
@@ -701,14 +516,15 @@ private fun NavigationTab(
 @Composable
 private fun MedicinesPage(
     medicines: List<MedicineUi>,
+    today: LocalDate,
     onMedicineClick: (MedicineUi) -> Unit,
     onAddMedicine: () -> Unit,
     onEditMedicine: (MedicineUi) -> Unit,
     onDeleteMedicine: (MedicineUi) -> Unit,
-    onMarkTaken: (Int, String) -> Unit,
+    onMarkTaken: (Int, LocalTime) -> Unit,
 ) {
-    val activeMedicines = medicines.filterNot { it.isCompletedForDay() }
-    val completedMedicines = medicines.filter { it.isCompletedForDay() }
+    val activeMedicines = medicines.filterNot { it.isCompletedOn(today) }
+    val completedMedicines = medicines.filter { it.isCompletedOn(today) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -722,6 +538,7 @@ private fun MedicinesPage(
         items(activeMedicines) { medicine ->
             MedicineCard(
                 medicine = medicine,
+                today = today,
                 onClick = { onMedicineClick(medicine) },
                 onEdit = { onEditMedicine(medicine) },
                 onDelete = { onDeleteMedicine(medicine) },
@@ -743,6 +560,7 @@ private fun MedicinesPage(
             items(completedMedicines) { medicine ->
                 MedicineCard(
                     medicine = medicine,
+                    today = today,
                     onClick = { onMedicineClick(medicine) },
                     onEdit = { onEditMedicine(medicine) },
                     onDelete = { onDeleteMedicine(medicine) },
@@ -764,13 +582,14 @@ private fun MedicinesPage(
 @Composable
 private fun MedicineCard(
     medicine: MedicineUi,
+    today: LocalDate,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onMarkTaken: (String) -> Unit,
+    onMarkTaken: (LocalTime) -> Unit,
 ) {
-    val takenCount = medicine.reminders.count { it.completedAtOn() != null }
-    val completedForDay = medicine.isCompletedForDay()
+    val takenCount = medicine.reminders.count { it.completedAtOn(today) != null }
+    val completedForDay = medicine.isCompletedOn(today)
 
     Card(
         modifier = Modifier
@@ -809,13 +628,14 @@ private fun MedicineCard(
             }
             MedicineReminderTasks(
                 reminders = medicine.reminders,
+                today = today,
                 color = medicine.color,
                 rowColor = medicine.surfaceColor,
                 completedRowColor = medicine.surfaceColor,
                 onMarkTaken = onMarkTaken,
             )
             Text(
-                text = medicine.expiry,
+                text = medicine.expiry.toExpiryLabel(),
                 color = Color(0xFF687A75),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -868,14 +688,15 @@ private fun MedicineCardStatus(
 @Composable
 private fun MedicineReminderTasks(
     reminders: List<DoseReminder>,
+    today: LocalDate,
     color: Color,
     rowColor: Color,
     completedRowColor: Color,
-    onMarkTaken: (String) -> Unit,
+    onMarkTaken: (LocalTime) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         reminders.forEach { reminder ->
-            val completedAt = reminder.completedAtOn()
+            val completedAt = reminder.completedAtOn(today)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -895,7 +716,7 @@ private fun MedicineReminderTasks(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = reminder.time,
+                            text = reminder.time.format(reminderTimeFormatter),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF16352F),
@@ -941,12 +762,13 @@ private data class CompletedMedicineGroup(
 @Composable
 private fun CompletedPage(
     medicines: List<MedicineUi>,
-    onUndoTaken: (Int, String) -> Unit,
+    today: LocalDate,
+    onUndoTaken: (Int, LocalTime) -> Unit,
 ) {
     val completedReminders = medicines.flatMap { medicine ->
         medicine.reminders
             .mapNotNull { reminder ->
-                reminder.completedAtOn()?.let { completedAt ->
+                reminder.completedAtOn(today)?.let { completedAt ->
                     CompletedReminder(medicine, reminder.copy(takenAt = completedAt))
                 }
             }
@@ -989,7 +811,7 @@ private fun CompletedPage(
 @Composable
 private fun CompletedTodaySection(
     completedReminders: List<CompletedReminder>,
-    onUndoTaken: (Int, String) -> Unit,
+    onUndoTaken: (Int, LocalTime) -> Unit,
 ) {
     val completedGroups = completedReminders
         .groupBy { it.medicine.id }
@@ -1033,7 +855,7 @@ private fun CompletedTodaySection(
 @Composable
 private fun CompletedMedicineGroupCard(
     completedGroup: CompletedMedicineGroup,
-    onUndoTaken: (String) -> Unit,
+    onUndoTaken: (LocalTime) -> Unit,
 ) {
     val medicine = completedGroup.medicine
 
@@ -1109,7 +931,7 @@ private fun CompletedDoseTaskRow(
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
-                    text = reminder.time,
+                    text = reminder.time.format(reminderTimeFormatter),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF16352F),
@@ -1139,11 +961,12 @@ private fun CompletedDoseTaskRow(
 @Composable
 private fun MedicineDetailPage(
     medicine: MedicineUi,
+    today: LocalDate,
     onEditMedicine: () -> Unit,
     onDeleteMedicine: () -> Unit,
     onAddReminder: () -> Unit,
-    onMarkTaken: (String) -> Unit,
-    onUndoTaken: (String) -> Unit,
+    onMarkTaken: (LocalTime) -> Unit,
+    onUndoTaken: (LocalTime) -> Unit,
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -1160,7 +983,7 @@ private fun MedicineDetailPage(
                         ColorDot(color = medicine.color)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = medicine.expiry,
+                            text = medicine.expiry.toExpiryLabel(),
                             color = Color(0xFF687A75),
                         )
                     }
@@ -1201,6 +1024,7 @@ private fun MedicineDetailPage(
         items(medicine.reminders) { reminder ->
             ReminderRow(
                 reminder = reminder,
+                today = today,
                 color = medicine.color,
                 backgroundColor = medicine.backgroundColor,
                 surfaceColor = medicine.surfaceColor,
@@ -1216,7 +1040,7 @@ private fun MedicineDetailPage(
 private fun AddReminderDialog(
     medicine: MedicineUi,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    onConfirm: (LocalTime) -> Unit,
 ) {
     val defaultTime = remember {
         LocalTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0)
@@ -1227,7 +1051,6 @@ private fun AddReminderDialog(
         is24Hour = false,
     )
     val selectedTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
-        .format(reminderTimeFormatter)
     val alreadyExists = medicine.reminders.any { it.time == selectedTime }
 
     AlertDialog(
@@ -1242,7 +1065,7 @@ private fun AddReminderDialog(
             ) {
                 TimeInput(state = timePickerState)
                 Text(
-                    text = if (alreadyExists) "This time is already set." else "Selected: $selectedTime",
+                    text = if (alreadyExists) "This time is already set." else "Selected: ${selectedTime.format(reminderTimeFormatter)}",
                     color = if (alreadyExists) Color(0xFF9A3412) else Color(0xFF52645F),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -1305,15 +1128,15 @@ private fun MedicineEditorDialog(
     containerColor: Color,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (String, LocalDate) -> Unit,
+    onConfirm: (String, LocalDate?) -> Unit,
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var expiryDate by remember(initialExpiryDate) {
-        mutableStateOf(initialExpiryDate ?: LocalDate.now().plusDays(7))
+        mutableStateOf(initialExpiryDate)
     }
     var showExpiryPicker by remember { mutableStateOf(false) }
     var expiryOption by remember(initialExpiryDate) {
-        mutableStateOf(expiryDate.toExpiryOption())
+        mutableStateOf(expiryDate?.toExpiryOption())
     }
     val canSave = name.isNotBlank()
 
@@ -1363,10 +1186,6 @@ private fun MedicineEditorDialog(
                     label = "Set date",
                     selected = expiryOption == ExpiryOption.CustomDate,
                     onClick = {
-                        expiryOption = ExpiryOption.CustomDate
-                        if (expiryDate.isBefore(LocalDate.now())) {
-                            expiryDate = LocalDate.now()
-                        }
                         showExpiryPicker = true
                     },
                 )
@@ -1383,7 +1202,7 @@ private fun MedicineEditorDialog(
                             style = MaterialTheme.typography.labelMedium,
                         )
                         Text(
-                            text = expiryDate.format(expiryDateFormatter),
+                            text = expiryDate?.format(expiryDateFormatter) ?: "Not set",
                             color = Color(0xFF143D35),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
@@ -1411,7 +1230,7 @@ private fun MedicineEditorDialog(
     if (showExpiryPicker) {
         val today = LocalDate.now()
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = expiryDate.coerceAtLeast(today).toDatePickerMillis(),
+            initialSelectedDateMillis = (expiryDate ?: today).coerceAtLeast(today).toDatePickerMillis(),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     return utcTimeMillis.toDatePickerLocalDate() >= today
@@ -1425,8 +1244,9 @@ private fun MedicineEditorDialog(
                 TextButton(
                     onClick = {
                         datePickerState.selectedDateMillis?.let { selectedMillis ->
-                            expiryDate = selectedMillis.toDatePickerLocalDate()
-                            expiryOption = expiryDate.toExpiryOption()
+                            val pickedDate = selectedMillis.toDatePickerLocalDate()
+                            expiryDate = pickedDate
+                            expiryOption = pickedDate.toExpiryOption()
                         }
                         showExpiryPicker = false
                     },
@@ -1473,13 +1293,14 @@ private fun DeleteMedicineDialog(
 @Composable
 private fun ReminderRow(
     reminder: DoseReminder,
+    today: LocalDate,
     color: Color,
     backgroundColor: Color,
     surfaceColor: Color,
     onMarkTaken: () -> Unit,
     onUndoTaken: () -> Unit,
 ) {
-    val completedAt = reminder.completedAtOn()
+    val completedAt = reminder.completedAtOn(today)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1497,7 +1318,7 @@ private fun ReminderRow(
                 ColorDot(color = color)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(reminder.time, fontWeight = FontWeight.SemiBold)
+                    Text(reminder.time.format(reminderTimeFormatter), fontWeight = FontWeight.SemiBold)
                     if (completedAt != null) {
                         CompletedLabel(
                             completedAt = completedAt,
@@ -1520,32 +1341,6 @@ private fun ReminderRow(
                 OutlinedButton(onClick = onMarkTaken) {
                     Text("Taken")
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReminderProgress(reminders: List<DoseReminder>, color: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        reminders.forEach { reminder ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val completedAt = reminder.completedAtOn()
-                Text(text = reminder.time)
-                    if (completedAt != null) {
-                        CompletedLabel(completedAt = completedAt)
-                    } else {
-                        Text(
-                            text = "Not taken",
-                            color = Color(0xFF8A5E00),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
             }
         }
     }
@@ -1788,7 +1583,7 @@ private fun CalendarTakenRow(
                 Column {
                     Text(medicine.name, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "${reminder.time} dose",
+                        text = "${reminder.time.format(reminderTimeFormatter)} dose",
                         color = Color(0xFF687A75),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -1830,6 +1625,11 @@ private fun MedicineTimerTheme(content: @Composable () -> Unit) {
 @Composable
 private fun MedicineTimerPreview() {
     MedicineTimerTheme {
-        MedicineTimerApp()
+        MedicineTimerApp(
+            today = LocalDate.now(),
+            store = MedicineStore(
+                LocalContext.current.getSharedPreferences(medicinePrefsName, Context.MODE_PRIVATE),
+            ),
+        )
     }
 }
