@@ -4,6 +4,10 @@ Medicine Timer is a native Android APK for tracking daily medicines, reminder ti
 
 The app is built with Kotlin, Jetpack Compose, Android Gradle Plugin, and the checked-in Gradle wrapper.
 
+## Download
+
+Get the latest APK from the [Releases page](https://github.com/yitzyire/medicine_timer/releases/latest). It installs over an earlier version and keeps your saved data.
+
 ## Screenshots
 
 ### Medicines
@@ -62,13 +66,7 @@ Run the unit tests, or the on-device tests with an emulator or phone connected:
 
 The on-device tests uninstall the app when they finish, which erases its saved data. Use an emulator rather than a phone you rely on.
 
-A local release copy can be placed under:
-
-```text
-release/
-```
-
-APK and AAB files are ignored by git.
+APK and AAB files are ignored by git. Published APKs are on the Releases page.
 
 ## Releases
 
