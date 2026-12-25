@@ -50,7 +50,7 @@ Build the debug APK with:
 The generated APK name is versioned, for example:
 
 ```text
-MedicineTimer-v0.1.0-debug.apk
+MedicineTimer-v0.1.2-debug.apk
 ```
 
 Run the unit tests, or the on-device tests with an emulator or phone connected:
@@ -69,6 +69,19 @@ release/
 ```
 
 APK and AAB files are ignored by git.
+
+## Releases
+
+Publishing a GitHub release with a tag such as `v0.1.2` runs the unit tests, builds a signed APK with that version, and attaches it to the release. The workflow is [release-apk.yml](.github/workflows/release-apk.yml).
+
+It needs four repository secrets, under `Settings > Secrets and variables > Actions`:
+
+- `KEYSTORE_BASE64`: the signing keystore file, base64 encoded
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+Keep a private backup of the keystore. Android only installs an update that is signed with the same key as the installed app.
 
 ## Open In Android Studio
 

@@ -3,6 +3,18 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Releases pass the version from their tag: -PappVersion=0.1.2
+val appVersion = providers.gradleProperty("appVersion").getOrElse("0.1.2")
+
+// 0.1.2 becomes 102 and 1.2.3 becomes 10203, so a newer version always has a higher code.
+val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+    require(minor < 100 && patch < 100) { "Minor and patch versions must be below 100: $appVersion" }
+    major * 10_000 + minor * 100 + patch
+}
+
+// Set by the release workflow. Without it, local release builds are left unsigned.
+val keystoreFile = providers.environmentVariable("KEYSTORE_FILE").orNull
+
 android {
     namespace = "com.medicinetimer.app"
     compileSdk = 35
@@ -11,14 +23,26 @@ android {
         applicationId = "com.medicinetimer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = appVersionCode
+        versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
